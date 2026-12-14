@@ -1,0 +1,52 @@
+services:
+  signal-cli:
+    image: ${SIGNAL_CLI_IMAGE:-registry.gitlab.com/packaging/signal-cli/signal-cli-jre:latest}
+    command: ["daemon", "--http", "0.0.0.0:8080", "--receive-mode", "on-start", "--ignore-stories", "--ignore-stickers"]
+    volumes:
+      - signal-data:/var/lib/signal-cli
+    tmpfs:
+      - /tmp:exec
+    restart: unless-stopped
+    networks:
+      - signal-private
+    healthcheck:
+      test: ["CMD", "sh", "-c", "wget -qO- http://127.0.0.1:8080/api/v1/check >/dev/null"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+
+  gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    env_file:
+      - .env
+    environment:
+      SIGNAL_RPC_URL: ${SIGNAL_RPC_URL:-http://signal-cli:8080}
+      OPENBOT_BASE_URL: ${OPENBOT_BASE_URL:-http://server:3001}
+      GATEWAY_PORT: ${GATEWAY_PORT:-8088}
+      POLL_INTERVAL_SECONDS: ${POLL_INTERVAL_SECONDS:-2}
+      REPLY_TIMEOUT_SECONDS: ${REPLY_TIMEOUT_SECONDS:-180}
+      GATEWAY_DB: /data/gateway.sqlite3
+    ports:
+      - "127.0.0.1:${GATEWAY_PORT:-8088}:8088"
+    volumes:
+      - gateway-data:/data
+    depends_on:
+      signal-cli:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - signal-private
+      - openbot-shared
+
+volumes:
+  signal-data:
+  gateway-data:
+
+networks:
+  signal-private:
+    internal: true
+  openbot-shared:
+    external: true
+    name: ${OPENBOT_NETWORK:-openbot_default}
